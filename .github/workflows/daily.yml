@@ -2,7 +2,7 @@ name: daily
 
 on:
   schedule:
-    - cron: "5 0 * * 1-5"    # 台北 08:05：產生訊號（signal + update）
+    - cron: "5 0 * * 1-5"    # 備援。主要由 Cloudflare Worker 準時觸發（見 worker/）
     - cron: "40 8 * * 1-5"   # 台北 16:40：補進場開盤價、結算（update）
     - cron: "40 11 * * 1-5"  # 台北 19:40：重試 update（期交所資料延遲時）
   workflow_dispatch:
@@ -30,15 +30,29 @@ jobs:
       - run: pip install -r requirements.txt
       - name: Decide mode
         id: m
+        env:
+          EVENT: ${{ github.event_name }}
+          INPUT_MODE: ${{ github.event.inputs.mode }}
+          SCHEDULE: ${{ github.event.schedule }}
         run: |
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            echo "mode=${{ github.event.inputs.mode }}" >> $GITHUB_OUTPUT
-          elif [ "${{ github.event.schedule }}" = "5 0 * * 1-5" ]; then
+          if [ "$EVENT" = "workflow_dispatch" ]; then
+            case "$INPUT_MODE" in
+              signal|update|daily|backfill) echo "mode=$INPUT_MODE" >> $GITHUB_OUTPUT ;;
+              *) echo "未知的 mode：$INPUT_MODE"; exit 1 ;;
+            esac
+          elif [ "$SCHEDULE" = "5 0 * * 1-5" ]; then
             echo "mode=daily" >> $GITHUB_OUTPUT
           else
             echo "mode=update" >> $GITHUB_OUTPUT
           fi
-      - run: python backend/run.py ${{ steps.m.outputs.mode }}
+      - name: Run backend
+        env:
+          TG_TOKEN: ${{ secrets.TG_TOKEN }}
+          TG_CHAT_ID: ${{ secrets.TG_CHAT_ID }}
+          LINE_TOKEN: ${{ secrets.LINE_TOKEN }}
+          LINE_TO: ${{ secrets.LINE_TO }}
+          NOTIFY_HEARTBEAT: ${{ vars.NOTIFY_HEARTBEAT }}
+        run: python backend/run.py ${{ steps.m.outputs.mode }}
       - name: Commit data
         run: |
           git config user.name "github-actions[bot]"
@@ -46,3 +60,11 @@ jobs:
           git add docs/data
           git diff --cached --quiet || git commit -m "data: ${{ steps.m.outputs.mode }} $(TZ=Asia/Taipei date '+%Y-%m-%d %H:%M')"
           git push
+      - name: Notify failure
+        if: failure()
+        env:
+          TG_TOKEN: ${{ secrets.TG_TOKEN }}
+          TG_CHAT_ID: ${{ secrets.TG_CHAT_ID }}
+          LINE_TOKEN: ${{ secrets.LINE_TOKEN }}
+          LINE_TO: ${{ secrets.LINE_TO }}
+        run: python backend/notify.py "⚠️ 後端執行失敗（${{ steps.m.outputs.mode }}）：${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"

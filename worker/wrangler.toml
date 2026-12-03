@@ -1,0 +1,13 @@
+name = "twd-rsi6-txo-cron"
+main = "src/index.js"
+compatibility_date = "2026-11-01"
+workers_dev = true
+
+[triggers]
+# UTC。每天都跑：週六早上那次會提早算出週五的訊號；假日沒有資料時後端會自動略過。
+crons = ["2 0 * * *", "40 8,11 * * *"]
+
+[vars]
+GH_REPO = "MaxTrader0207/twd-rsi6-txo"
+GH_WORKFLOW = "daily.yml"
+GH_REF = "main"

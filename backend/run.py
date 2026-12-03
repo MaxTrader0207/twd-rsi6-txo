@@ -10,7 +10,11 @@ import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+import os
+from datetime import date
+
 import config as C
+import notify
 import sources as src
 from contracts import pick, pnl, target_wed
 from strategy import compute, trigger_levels
@@ -36,6 +40,18 @@ def log(*a):
     print(*a, flush=True)
 
 
+EVENTS = []          # 本次執行要推播的事件
+TYP = {"P": "Buy Put", "C": "Buy Call"}
+WK = {"up": "上揚", "down": "下彎", "flat": "持平"}
+
+
+def next_weekday(d):
+    x = date.fromisoformat(d) + timedelta(days=1)
+    while x.weekday() >= 5:
+        x += timedelta(days=1)
+    return x.isoformat()
+
+
 # ------------------------------------------------------------------ signal
 def run_signal(trades, status):
     today = src.taipei_today()
@@ -51,7 +67,13 @@ def run_signal(trades, status):
                            wk_rsi=r["wk_rsi"], wk_rsi_prev=r["wk_rsi_prev"], status="pending"))
         added += 1
         log(f"新訊號 {r['date']} {r['signal']} RSI={r['rsi']}")
+        e = next_weekday(r["date"])
+        EVENTS.append(f"🔔 新訊號 {TYP[r['signal']]} ×{C.LOTS} 口\n"
+                      f"訊號日 {r['date']}｜日線 RSI {r['rsi']}｜上週週線 {WK[r['wk_dir']]}"
+                      f"（{r['wk_rsi_prev']}→{r['wk_rsi']}）\n"
+                      f"預計 {e} 開盤進場，{target_wed(e)} 到期合約，價平價外一檔")
     last = rows[-1]
+    new_day = last["date"] > last_scanned
     status["last_scanned"] = last["date"]
     st = compute.last_state
     put_lv, call_lv = trigger_levels(st["close"], st["up"], st["dn"])
@@ -64,6 +86,10 @@ def run_signal(trades, status):
         weekly=sorted({(r["wk_end"], r["wk_rsi"]) for r in rows[-600:] if r["wk_end"]})[-80:],
     ))
     log(f"signal: 資料至 {last['date']}，RSI={last['rsi']}，新增 {added} 筆")
+    if new_day and not added and os.environ.get("NOTIFY_HEARTBEAT") != "0":
+        lv = {"up": f"｜Put 觸發收盤 ≥ {put_lv:.3f}", "down": f"｜Call 觸發收盤 ≤ {call_lv:.3f}"}.get(last["wk_dir"], "")
+        EVENTS.append(f"今日無訊號（資料日 {last['date']}）\n美元/台幣 {last['close']:.3f}｜日線 RSI {last['rsi']}"
+                      f"｜上週週線 {WK.get(last['wk_dir'], '—')}{lv}")
 
 
 # ------------------------------------------------------------------ update
@@ -113,11 +139,15 @@ def run_update(trades, status):
             t.update(entry=e, S0=s0, wed=target_wed(e))
             if p is None:
                 t.update(status="skipped", note="找不到對應週三合約或履約價")
+                EVENTS.append(f"⚠️ {e} {TYP[t['typ']]} 未進場：找不到對應週三合約或履約價")
             elif p["prem"] is None:
                 t.update(status="skipped", code=p["code"], strike=p["strike"], note="開盤無成交")
+                EVENTS.append(f"⚠️ {e} {TYP[t['typ']]} 未進場：{p['code']} {p['strike']:.0f} 開盤無成交")
             else:
                 t.update(status="open", code=p["code"], strike=p["strike"], prem=p["prem"], lots=C.LOTS)
                 log(f"進場 {e} {t['typ']} {p['code']} {p['strike']:.0f} @ {p['prem']}")
+                EVENTS.append(f"✅ 進場紀錄 {e} {TYP[t['typ']]} ×{C.LOTS}\n{p['code']} 履約價 {p['strike']:.0f}"
+                              f"｜開盤權利金 {p['prem']}｜{t['wed']} 到期")
         for t in pend:
             t.pop("_entry", None)
 
@@ -131,6 +161,8 @@ def run_update(trades, status):
         pay, pl = pnl(t["typ"], t["strike"], t["prem"], f[1], t.get("lots", C.LOTS))
         t.update(status="settled", fsp=f[1], fsp_date=f[0], payoff=pay, pnl=pl)
         log(f"結算 {t['code']} {t['typ']} {t['strike']:.0f} FSP={f[1]} 損益={pl:,.0f}")
+        EVENTS.append(f"💰 結算 {t['code']} {TYP[t['typ']]} {t['strike']:.0f}\n最後結算價 {f[1]:.0f}"
+                      f"｜到期價值 {pay:.0f} 點｜損益 {pl:+,.0f} 元")
 
 
 # ------------------------------------------------------------------ main
@@ -151,6 +183,8 @@ def main(mode):
                           for s in ("pending", "open", "settled", "skipped", "merged")})
     save(F_TRADES, trades)
     save(F_STATUS, status)
+    if EVENTS and mode != "backfill":   # backfill 會重算全部歷史，不推播
+        notify.send("\n\n".join(EVENTS))
 
 
 if __name__ == "__main__":

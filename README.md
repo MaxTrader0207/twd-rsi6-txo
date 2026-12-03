@@ -54,3 +54,38 @@ cd docs && python -m http.server   # 開 http://localhost:8000
 - `status.json`：最新匯率、日線 RSI、上週週線方向、今日訊號、次日觸發收盤價、各狀態筆數
 - `trades.json`：每筆訊號的生命週期 `pending → open → settled`（或 `skipped` 開盤無成交、`merged` 同進場日併入）
 - `series.json`：近 260 日日線 RSI、近 80 週週線 RSI（畫圖用）
+
+## 準時觸發（Cloudflare Worker，`worker/`）
+
+GitHub 內建排程常延遲數小時，所以改由 Cloudflare Worker 的定時器準時呼叫 GitHub Actions；GitHub 排程保留當備援（重複執行不會重複進場或重複推播）。
+
+| 台北時間 | UTC cron | 模式 |
+|---|---|---|
+| 08:02（每天） | `2 0 * * *` | `daily` |
+| 16:40、19:40（每天） | `40 8,11 * * *` | `update` |
+
+部署：
+
+1. 在 GitHub 建一個 fine-grained token：Settings → Developer settings → Fine-grained tokens，Repository access 只選 `twd-rsi6-txo`，Permissions → **Actions: Read and write**。
+2. 在本機：
+   ```bash
+   cd worker
+   npx wrangler login
+   npx wrangler deploy
+   npx wrangler secret put GH_TOKEN   # 貼上第 1 步的 token
+   ```
+3. Cloudflare 後台 → Workers → `twd-rsi6-txo-cron` → Settings → Triggers 可以看到兩個 Cron；Logs 可以看每次觸發結果。
+
+## 推播（`backend/notify.py`）
+
+在 GitHub repo → Settings → Secrets and variables → Actions 新增 Secrets，設哪一組就發哪一組（可以兩組都設）：
+
+| 管道 | Secrets |
+|---|---|
+| Telegram | `TG_TOKEN`（BotFather 給的 token）、`TG_CHAT_ID` |
+| LINE Messaging API | `LINE_TOKEN`（channel access token）、`LINE_TO`（你的 userId 或群組 id） |
+
+會推播的事件：新訊號、進場紀錄（合約／履約價／開盤權利金）、開盤無成交、結算損益、後端執行失敗。
+每天早上沒有訊號時也會發一則「今日無訊號」（含 RSI 與觸發價），確認系統有跑；不想收就在 Variables 新增 `NOTIFY_HEARTBEAT` = `0`。
+
+前端另有過期警示：台北 08:30 後匯率資料日不是上一個工作日，頁面上方會出現紅色提示。

@@ -31,10 +31,19 @@ def test_pick_otm1():
 
 def test_pnl_matches_backtest():
     trades = json.loads((ROOT / "docs/data/trades.json").read_text(encoding="utf-8"))
-    for t in trades:
+    settled = [t for t in trades if t["status"] == "settled"]
+    assert len(settled) >= 129
+    for t in settled:
         _, pl = pnl(t["typ"], t["strike"], t["prem"], t["fsp"], t["lots"])
         assert abs(pl - t["pnl"]) < 0.01
-    assert round(sum(t["pnl"] for t in trades)) == 1487807
+
+
+def test_notify_without_channels(monkeypatch, capsys):
+    import notify
+    for k in ("TG_TOKEN", "TG_CHAT_ID", "LINE_TOKEN", "LINE_TO"):
+        monkeypatch.delenv(k, raising=False)
+    assert notify.send("測試") == []
+    assert "測試" in capsys.readouterr().out
 
 
 def test_clean_bad_tick():

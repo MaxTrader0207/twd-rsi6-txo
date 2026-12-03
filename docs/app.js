@@ -128,6 +128,13 @@ function draw() {
   const settled = T.filter(t => t.status === 'settled').sort((a, b) => a.entry < b.entry ? -1 : 1);
   DATA = {settled, series};
   $('upd').textContent = `後端更新：${S.updated_at ?? '—'}（${S.mode ?? ''}）｜匯率資料至 ${S.fx?.date ?? S.last_scanned ?? '—'}｜已結算 ${settled.length} 筆`;
+  // 資料過期警示：台北 08:30 後，匯率資料日應該是「上一個工作日」
+  if (S.fx?.date) {
+    const tpe = new Date(Date.now() + 8 * 3600e3), hm = tpe.getUTCHours() * 60 + tpe.getUTCMinutes();
+    const prevWd = d => { const x = new Date(d + 'T00:00:00Z'); do x.setUTCDate(x.getUTCDate() - 1); while ([0, 6].includes(x.getUTCDay())); return x.toISOString().slice(0, 10); };
+    let exp = prevWd(tpe.toISOString().slice(0, 10)); if (hm < 510) exp = prevWd(exp);
+    if (S.fx.date < exp) { $('stale').hidden = false; $('stale').textContent = `⚠️ 資料可能過期：匯率資料只到 ${S.fx.date}（應為 ${exp}）。今日訊號尚未計算，請到 GitHub Actions 檢查後端是否有執行。`; }
+  }
   renderToday(S, T); renderPositions(T); renderKpis(settled); renderTrades(T);
   $('flt').onchange = () => renderTrades(T);
   $('chartTabs').onclick = e => { if (!e.target.dataset.c) return; CH = e.target.dataset.c; [...$('chartTabs').children].forEach(b => b.classList.toggle('on', b === e.target)); draw(); };
