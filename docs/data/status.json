@@ -17,8 +17,8 @@
   "dir": "down"
  },
  "version": "v1.0",
- "updated_at": "2026-12-07 15:48",
- "mode": "daily",
+ "updated_at": "2026-12-08 06:07",
+ "mode": "update",
  "params": {
   "rsi_n": 6,
   "up": 80,
