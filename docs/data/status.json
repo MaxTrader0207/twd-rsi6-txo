@@ -1,14 +1,14 @@
 {
- "last_scanned": "2026-12-21",
+ "last_scanned": "2026-12-22",
  "fx": {
-  "date": "2026-12-21",
-  "close": 33.1038,
-  "raw": 33.10380172729492,
-  "rsi": 65.09,
-  "rsi_prev": 64.31,
+  "date": "2026-12-22",
+  "close": 33.0157,
+  "raw": 33.01570129394531,
+  "rsi": 44.28,
+  "rsi_prev": 65.09,
   "signal": null,
-  "put_level": 33.2437,
-  "call_level": 32.6811
+  "put_level": 33.4259,
+  "call_level": 32.7368
  },
  "week": {
   "end": "2026-12-18",
@@ -17,8 +17,8 @@
   "dir": "up"
  },
  "version": "v1.0",
- "updated_at": "2026-12-23 02:16",
- "mode": "update",
+ "updated_at": "2026-12-23 13:48",
+ "mode": "daily",
  "params": {
   "rsi_n": 6,
   "up": 80,
